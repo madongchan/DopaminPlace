@@ -13,7 +13,7 @@ export function 그리기(el, { view, name }, 화면뷰) {
   ]));
 
   // 초성
-  el.appendChild(요소('div', { class: 'cs-초성' }, [요소('span', { text: view.초성 || '' })]));
+  el.appendChild(요소('div', { class: 'cs-초성' + ((view.초성 || '').length > 7 ? ' 긴초성' : '') }, [요소('span', { text: view.초성 || '' })]));
 
   if (view.phase === 'input') {
     const 숫자 = 요소('div', { class: 'tp-초' });

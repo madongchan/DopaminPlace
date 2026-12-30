@@ -46,11 +46,11 @@ function 쉬는중(el, view) {
   const 최고점 = Math.max(1, ...순위.map(x => x.총점));
   const wrap = 요소('div', { class: 'rt-기록판' });
   for (const x of 순위) {
-    wrap.appendChild(요소('div', { class: 'rt-줄' + (x.rank === 1 ? ' 으뜸' : '') }, [
+    wrap.appendChild(요소('div', { class: 'rt-줄' + (x.rank === 1 ? ' 으뜸' : '') + (x.rank >= 1 && x.rank <= 3 ? ` 메달순위${x.rank}` : '') }, [
       요소('span', { class: 'rt-등수', text: `${x.rank}위` }),
       요소('span', { class: 'rt-이름', text: x.name }),
       요소('span', { class: 'rt-바' }, [
-        요소('i', { style: { width: `${(Math.max(0.04, x.총점 / 최고점) * 100).toFixed(1)}%` } })
+        요소('i', { style: { width: `${(Math.max(0, x.총점 / 최고점) * 100).toFixed(1)}%` } })
       ]),
       요소('span', { class: 'rt-이번' + (x.이번판?.점 ? '' : ' 나쁨'), text: 이번판글(x.이번판) }),
       요소('span', { class: 'rt-ms', text: `${x.총점}점` })

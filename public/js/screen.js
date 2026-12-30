@@ -4,6 +4,7 @@
 // 모듈 스크립트는 서로 독립이라 인트로가 죽어도 이 파일은 계속 돈다.
 
 import { 요소, 비우기, 순위막대, 팀사전, 팀색, 규칙줄, 점수표상자, 배점칩들 } from '/js/components.js';
+import { 소리열기, 소리듣기, 효과음끄고켜기 } from '/js/sound.js';
 
 const socket = io();
 const $ = (id) => document.getElementById(id);
@@ -22,7 +23,7 @@ for (const [id, 글] of [['brand1', '도파민'], ['brand2', '플레이션']]) {
 
 // ── 배경음악 (큰 화면에서만 — SPEC 9장) ─────────────────────
 // 라이어·마피아는 게임마다 고른 추리 음악, 나머지는 신나는 음악(public/audio/, 모두 CC0 — 출처는 작업일지).
-// 브라우저는 클릭 전에는 소리를 막는다 → 첫 클릭·키 입력 때 튼다. M 키로 끄고 켠다.
+// 브라우저는 클릭 전에는 소리를 막는다 → 첫 클릭·키 입력 때 튼다. M 키로 끄고 켠다. 효과음은 N 키(js/sound.js).
 const 음악 = {
   기본:  new Audio('/audio/bgm-main.mp3'),
   liar:  new Audio('/audio/bgm-liar.mp3'),
@@ -33,22 +34,29 @@ const 음량 = { 기본: 0.3, liar: 1, mafia: 0.25 };
 for (const [이름, a] of Object.entries(음악)) { a.loop = true; a.volume = 음량[이름]; }
 let 지금곡 = '기본';
 let 음소거 = false;
+let 음악쉼 = false;
+// 리듬게임(박자가 다른 곡이 깔리면 안 된다)과 사람들이 말하는 단계에서는 배경음악을 쉰다
+const 말하는단계 = { liar: ['설명', '토론'], mafia: ['토론', '최후변론'] };
+const 음악쉬는때 = (c) => c.gameId === 'rhythm' || !!말하는단계[c.gameId]?.includes(c.view?.phase);
 
 function 음악틀기() {
   for (const [이름, a] of Object.entries(음악)) {
-    if (이름 === 지금곡 && !음소거) a.play().catch(() => {});   // 클릭 전이거나 파일이 없으면 실패 — 다음 클릭 때 다시
+    if (이름 === 지금곡 && !음소거 && !음악쉼) a.play().catch(() => {});   // 클릭 전이거나 파일이 없으면 실패 — 다음 클릭 때 다시
     else a.pause();
   }
 }
-function 음악고르기(곡) {
-  if (곡 === 지금곡) return;
+function 음악고르기(곡, 쉼) {
+  if (곡 === 지금곡 && 쉼 === 음악쉼) return;
+  if (곡 !== 지금곡) 음악[곡].currentTime = 0;
   지금곡 = 곡;
-  음악[곡].currentTime = 0;
+  음악쉼 = 쉼;
   음악틀기();
 }
-addEventListener('pointerdown', 음악틀기);
+addEventListener('pointerdown', () => { 소리열기(); 음악틀기(); });
 addEventListener('keydown', (e) => {
+  소리열기();
   if (e.code === 'KeyM') 음소거 = !음소거;   // code 는 한/영 상태와 상관없다
+  if (e.code === 'KeyN') 효과음끄고켜기();
   음악틀기();
 });
 
@@ -106,7 +114,9 @@ socket.on('screen', (view) => {
   이전주소 = view.url;
 
   화면고르기(view);
-  음악고르기(Object.hasOwn(음악, view.current?.gameId) ? view.current.gameId : '기본');
+  음악고르기(Object.hasOwn(음악, view.current?.gameId) ? view.current.gameId : '기본',
+    view.current?.phase === 'playing' && 음악쉬는때(view.current));
+  소리듣기(view.current);
 
   const alt = view.대체주소 || [];
   $('alt').hidden = alt.length === 0;
@@ -271,13 +281,13 @@ function 보드그리기(view) {
   for (const b of view.board || []) {
     box.appendChild(요소('div', {
       class: 'b-블록' + (b.인원부족 ? ' 부족' : '') + (b.playsCount ? ' 완료' : ''),
-      style: { borderColor: b.color, '--gc': b.color }
+      style: { borderColor: b.color, color: b.color, '--gc': b.color }
     }, [
       요소('div', { class: 'b-뱃지들' }, [
         요소('span', { class: 'b-뱃지', text: 종류글[b.type] || b.type }),
         요소('span', { class: 'b-뱃지', text: `${b.minutes}분` })
       ]),
-      요소('div', { class: 'b-이름', text: b.name, style: { color: b.color } }),
+      요소('div', { class: 'b-이름' + (b.name.replace(/\s/g, '').length > 6 ? ' b-긴이름' : ''), text: b.name, style: { color: b.color } }),
       배점칩들(b.배점),
       요소('div', {
         class: 'b-상태',

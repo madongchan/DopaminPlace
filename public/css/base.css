@@ -53,6 +53,27 @@
   --r:   16px;
   --r-s: 10px;
 
+  /* 판과 버튼의 공통 재질 */
+  --panel: linear-gradient(165deg, #151A32 0%, #0C1023 52%, #090C1B 100%);
+  --surface: linear-gradient(180deg, #202742, #13182F);
+  --surface-low: linear-gradient(180deg, #141A30, #0C1021);
+  --surface-edge: #414D72;
+  --shine: inset 0 1px 0 rgba(255,255,255,.12);
+  --shadow-s: 0 3px 6px rgba(0,0,0,.24);
+  --shadow-m: 0 8px 18px rgba(0,0,0,.32);
+  --shadow-l: 0 16px 36px rgba(0,0,0,.38);
+  --inset: inset 0 3px 6px rgba(0,0,0,.42);
+  --track: #202740;
+  --gold-face: linear-gradient(180deg, #F9E38A 0%, #EBCB46 42%, #E2BE27 100%);
+  --gold-fill: linear-gradient(180deg, #FFE688, #E5BE29 70%, #CCA51B);
+  --ink: #1A1404;
+  --muted: #ADB6D1;
+  --success: #68DB9B;
+  --silver: #D7DFEF;
+  --bronze: #F0AE7C;
+  --silver-fill: linear-gradient(180deg, #F3F6FC, #B9C5DC 75%, #98A8C3);
+  --bronze-fill: linear-gradient(180deg, #FFD3A6, #E59C65 75%, #C77A49);
+
   /* 글꼴: public/fonts/ 의 로컬 글꼴을 먼저 쓰고, 없으면 시스템 글꼴 (SPEC 9장) */
   --font: 'Dopa Title', 'Dopa Body', 'Pretendard', 'Malgun Gothic', '맑은 고딕',
           'Apple SD Gothic Neo', system-ui, sans-serif;
@@ -72,6 +93,8 @@ html, body {
   font-family: var(--font);
   font-weight: 700;
   overscroll-behavior: none;
+  word-break: keep-all;          /* 한글이 낱말 중간에서 끊기지 않게 */
+  overflow-wrap: break-word;
 }
 
 /* 바탕 조명 — 아주 낮게 깔린 금빛. 예전처럼 알록달록하지 않게. */
@@ -156,6 +179,28 @@ body::after {
   0%   { transform: translateY(10px); opacity: 0 }
   100% { transform: none; opacity: 1 }
 }
+
+/* 게임 화면의 숫자는 자리가 움직이지 않게 */
+.screen, .phone { font-variant-numeric: tabular-nums; }
+:is(.screen, .phone) .점수표 {
+  background: var(--surface-low);
+  border: 1px solid var(--surface-edge);
+  box-shadow: var(--shine), var(--shadow-s);
+}
+:is(.screen, .phone) .배점칩 {
+  background: var(--surface-low);
+  border-color: #46516E;
+  box-shadow: var(--shine), var(--shadow-s);
+}
+:is(.screen, .phone) .메달 {
+  box-shadow: var(--shine), 0 2px 3px rgba(0,0,0,.35);
+  text-shadow: none;
+}
+:is(.screen, .phone) .메달1 { background: var(--gold-face); }
+:is(.screen, .phone) .메달2 { background: var(--silver-fill); }
+:is(.screen, .phone) .메달3 { background: var(--bronze-fill); }
+:is(.screen, .phone) .배점두배 { background: var(--gold-face); text-shadow: none; }
+:is(.screen, .phone) .두배됨 { color: var(--gold-hi); text-shadow: none; }
 
 /* 움직임 줄이기를 켠 사람에게는 애니메이션을 멈춘다 */
 @media (prefers-reduced-motion: reduce) {
