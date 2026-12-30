@@ -241,6 +241,9 @@ async function 게임화면(c) {
     게임모듈 = null; 게임모듈id = c.gameId;
     try { 게임모듈 = await import(`/games/${c.gameId}/player.js`); }
     catch (err) { console.error('[게임 화면 없음]', err); }
+    if (뷰.current?.gameId !== c.gameId) return;
+    c = 뷰.current;                       // 파일을 받는 사이에 새 뷰가 왔을 수 있다
+    if (c.phase !== 'playing') return;
   }
   if (!게임모듈?.그리기) {
     비우기(el).appendChild(요소('div', { class: 'wait', text: 'TV 화면을 봐주세요' }));
