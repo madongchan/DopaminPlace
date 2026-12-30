@@ -44,6 +44,8 @@ app.use('/vendor/anime.js', express.static(
   path.join(루트, 'node_modules', 'animejs', 'dist', 'bundles', 'anime.esm.min.js')
 ));
 
+// 리듬게임에서 TV와 휴대폰이 서버 시계에 맞출 때 쓴다 (public/js/clock.js)
+app.get('/time', (req, res) => res.set('Cache-Control', 'no-store').type('text').send(String(Date.now())));
 app.get('/', (req, res) => res.sendFile(path.join(루트, 'public', 'index.html')));
 app.get('/screen', (req, res) => res.sendFile(path.join(루트, 'public', 'screen.html')));
 app.get('/admin',  (req, res) => res.sendFile(path.join(루트, 'public', 'admin.html')));
@@ -214,16 +216,19 @@ function 최근결과글(gameId, 요약) {
   return null;
 }
 
-// 타이머 만료를 1초마다 확인한다. 상태가 바뀌면 화면에 다시 보낸다.
+// 타이머 만료를 1초마다 확인한다(박자가 중요한 게임은 모듈의 「틱간격」만큼 자주). 상태가 바뀌면 화면에 다시 보낸다.
+let 지난틱 = 0;
 setInterval(() => {
   const c = state.current;
   if (!c || c.phase !== 'playing') return;
   const g = 게임찾기(c.gameId);
   if (!g?.onTick) return;
+  if (Date.now() - 지난틱 < (g.틱간격 || 1000) - 50) return;
+  지난틱 = Date.now();
   const 전 = JSON.stringify(c.gameState);
   g.onTick(c.gameState, Date.now());
   if (JSON.stringify(c.gameState) !== 전) { 저장(); 전체갱신(); }
-}, 1000);
+}, 100);
 
 // ── 뷰 전송 ─────────────────────────────────────────────────
 // 비밀 정보(PIN 해시, 남의 토큰)는 여기서 아예 빼고 내보낸다.

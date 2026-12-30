@@ -7,6 +7,7 @@
 // 진행자 1명 + 봇 11명이면 혼자서도 전체 흐름을 돌려볼 수 있다.
 // 봇은 진짜 참가자와 똑같은 길로만 들어간다 — 서버에 봇 전용 통로는 없다.
 import { io } from 'socket.io-client';
+import { 곡찾기 as 리듬곡 } from '../public/games/rhythm/rule.js';
 
 const 인원 = Math.max(1, Math.min(30, Number(process.argv[2]) || 11));
 const 포트 = Number(process.argv[3]) || 3000;
@@ -73,6 +74,21 @@ const 게임별행동 = {
     // 사람의 반응속도는 대략 180~450ms다
     const ms = Math.round(랜덤(180, 450));
     setTimeout(() => 내기({ ms }), ms);
+  },
+
+  rhythm(봇, view, 내기) {
+    if (view.phase !== '연주' || 봇.낸판 === view.startAt) return;
+    봇.낸판 = view.startAt;
+    // 봇마다 늘 조금 늦고, 흔들리고, 가끔 놓친다
+    const 늦음 = 랜덤(-.02, .08), 흔들림 = 랜덤(.03, .09), 놓침 = 랜덤(.01, .1), 판 = view.round;
+    리듬곡(view).탭.forEach(({ t }, j) => {
+      if (Math.random() < 놓침) return;
+      const 차 = 늦음 + (Math.random() + Math.random() + Math.random() - 1.5) * 2 * 흔들림;
+      setTimeout(() => {
+        const 지금 = 봇.뷰?.current?.view;
+        if (지금?.startAt === view.startAt) 내기({ act: '침', 판, 침들: [[j, Math.round(차 * 1000)]] });
+      }, view.startAt + (t + 차) * 1000 - Date.now());
+    });
   },
 
   mafia(봇, view, 내기) {
@@ -228,7 +244,9 @@ function 처리(봇, v) {
 console.log(`\n가짜 참가자 ${인원}명을 ${URL} 에 들여보냅니다.\n`);
 
 // 입장코드는 서버에서 직접 받아온다(진행자 PIN 없이도 되도록 큰 화면 뷰를 쓴다).
+let 큰화면뷰 = null;
 const 화면 = io(URL, { forceNew: true });
+화면.on('screen', (v) => { 큰화면뷰 = v; });
 const 입장코드 = await new Promise((resolve, reject) => {
   const 시간초과 = setTimeout(
     () => reject(new Error('서버에 연결하지 못했습니다. 먼저 서버를 켜주세요.')), 8000);
