@@ -47,6 +47,8 @@ function 쉬는중(el, view) {
   else if (view.phase === '끝') 말 = '게임이 끝났습니다';
   else 말 = `${view.판}판이 끝났습니다 — 탈락 ${view.탈락수}명`;
   el.appendChild(요소('div', { class: 'tp-안내', text: 말 }));
+  // 왜 탈락했는지 — 거의 동시에 누른 두 사람과 시간차
+  for (const 줄 of (view.겹침 || []).slice(0, 3)) el.appendChild(요소('div', { class: 'nc-겹침', text: 줄 }));
 }
 
 // ── 누른 사람 숫자판 ────────────────────────────────────────

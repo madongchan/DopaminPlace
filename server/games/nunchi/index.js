@@ -72,6 +72,7 @@ export default {
           `${앞.순서}번 ${이름(앞.id)} · ${s.누른사람.length}번 ${이름(playerId)}` +
           ` — ${(차이 / 1000).toFixed(2)}초 차이로 동시 탈락`
         );
+        (s.겹침 ||= []).push(`${이름(앞.id)} · ${이름(playerId)} — ${(차이 / 1000).toFixed(2)}초 차이`);
       }
     }
 
@@ -105,6 +106,7 @@ export default {
         순서: x.순서, name: 이름(x.id), 탈락: s.탈락.includes(x.id)
       })),
       탈락수: s.탈락.length,
+      겹침: s.phase === '진행' ? [] : s.겹침 || [],
       남은사람: 참가자들().filter(id => !s.누른사람.some(x => x.id === id)).length,
       순위: 순위내기(s)
     };
@@ -142,6 +144,7 @@ function 판시작(s) {
   s.phase = '진행';
   s.누른사람 = [];
   s.탈락 = [];
+  s.겹침 = [];               // 이번 판에 동시에 눌러 탈락한 짝과 시간차 — 판이 끝나면 TV에 보여준다
   s.시작시각 = Date.now();
   s.endsAt = s.시작시각 + 판시간;
 }
