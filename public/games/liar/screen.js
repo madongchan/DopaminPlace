@@ -77,15 +77,19 @@ function 결과(el, view) {
   ]));
   el.appendChild(요소('div', { class: 'tp-안내', text: 풀이(r) }));
 
-  if (r.득표?.length) el.appendChild(칩줄('받은 표', r.득표.map(x => [x.name, `${x.표수}표`])));
+  // 누가 누구를 찍었나 — 판이 끝난 뒤에만 온다. 표가 많은 네 사람까지만(화면이 넘치지 않게)
+  if (r.득표?.length) {
+    el.appendChild(요소('div', { class: 'lr-찍음' }, r.득표.slice(0, 4).map(x => 요소('div', { class: 'lr-찍음줄' + (x.name === r.라이어 ? ' 라이어' : '') }, [
+      요소('b', { text: `${x.name} ${x.표수}표` }),
+      요소('span', { text: `← ${x.찍은사람.join(', ')}` })
+    ]))));
+  }
   if (r.점수?.length) el.appendChild(칩줄('이번 판 점수', r.점수.map(x => [x.name, `+${x.점수}`])));
 
   if (view.phase === '끝') {
     el.appendChild(칩줄('합계', (view.누적 || []).map((x, i) => [`${i + 1}위 ${x.name}`, `${x.점수}점`])));
   } else {
-    el.appendChild(요소('div', { class: 'mf-기록' }, [
-      요소('div', { class: 'mf-기록줄', text: '진행자가 다음 판을 시작합니다' })
-    ]));
+    el.appendChild(요소('div', { class: 'tp-안내작게', text: '진행자가 다음 판을 시작합니다' }));
   }
 }
 

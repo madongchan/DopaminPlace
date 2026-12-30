@@ -126,7 +126,7 @@ function 결과(el, view) {
   const r = view.판결과;
   if (!r) return;
   el.appendChild(요소('div', {
-    class: 'cs-p맞음' + (r.승 === '시민' ? '' : ' 없음'),
+    class: 'mf-p결과' + (r.승 === '시민' ? ' 시민' : ' 마피아'),
     text: r.승 === '시민' ? '시민 승리!' : '라이어 승리!'
   }));
   const box = 요소('div', { class: 'p-공개' }, [

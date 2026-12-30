@@ -57,7 +57,9 @@ export default {
     const 문제들 = 뽑은문제.length ? 뽑은문제 : [{ 제시어: '김밥' }];
 
     // 판마다 라이어를 미리 뽑아 secret.json 에만 적는다.
-    const 몰래 = { 라이어들: 문제들.map(() => 사람들[Math.floor(Math.random() * 사람들.length)]?.id) };
+    // 6명 이상이면 한 사람이 두 번 걸리지 않게 한다. 적은 인원에서 그러면 마지막 판 라이어를 셈으로 알아낸다.
+    const 섞은 = 섞기(사람들);
+    const 몰래 = { 라이어들: 문제들.map((_, i) => (사람들.length >= 6 ? 섞은[i] : 섞기(사람들)[0])?.id) };
     비밀캐시.set(playId, 몰래);
     비밀쓰기(playId, 몰래);
     비밀정리();
@@ -313,8 +315,9 @@ function 결과뷰(s) {
 function 득표표(s) {
   const 센것 = new Map();
   for (const 대상 of Object.values(s.표)) 센것.set(대상, (센것.get(대상) || 0) + 1);
+  // 찍은사람 — 판이 끝난 뒤의 결과에만 담긴다(투표 중에는 이 표를 만들지 않는다)
   return [...센것.entries()]
-    .map(([pid, n]) => ({ name: 이름(pid), 표수: n }))
+    .map(([pid, n]) => ({ name: 이름(pid), 표수: n, 찍은사람: Object.keys(s.표).filter(k => s.표[k] === pid).map(이름) }))
     .sort((a, b) => b.표수 - a.표수);
 }
 
