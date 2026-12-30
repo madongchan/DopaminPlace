@@ -1,6 +1,7 @@
 // 마피아 — 큰 화면(TV)
 // 밤에는 어둡게, 낮에는 밝게. 단계마다 할 일을 한 줄로 크게 알려준다.
-// 역할은 게임이 끝나기 전까지 서버가 보내주지 않는다. 여기서 숨기는 게 아니다.
+// 산 사람의 역할은 게임이 끝나기 전까지 서버가 보내주지 않는다. 여기서 숨기는 게 아니다.
+// 죽은 사람의 역할은 아침·처형 발표 때부터 온다.
 import { 요소, 비우기, 타이머붙이기, 타이머띠, 팀사전, 팀글자색 } from '/js/components.js';
 
 const 단계글 = {
@@ -10,6 +11,7 @@ const 단계글 = {
   지목투표: '지목 투표',
   최후변론: '최후 변론',
   찬반투표: '찬반 투표',
+  처형: '처형 결과',
   끝: '게임 끝'
 };
 const 단계안내 = {
@@ -20,9 +22,9 @@ const 단계안내 = {
   최후변론: '지목된 사람이 마지막으로 말합니다',
   찬반투표: '처형에 찬성인지 반대인지 고르세요'
 };
-const 단계길이 = { 밤: 60, 아침: 20, 토론: 120, 지목투표: 30, 최후변론: 30, 찬반투표: 15 };
+const 단계길이 = { 밤: 60, 아침: 20, 토론: 120, 지목투표: 30, 최후변론: 30, 찬반투표: 15, 처형: 8 };
 // 하루가 흘러가는 순서. 화면 위쪽에 늘 띄워 지금 어디인지, 다음이 무엇인지 보이게 한다.
-const 흐름 = [['밤', '밤'], ['아침', '아침'], ['토론', '토론'], ['지목투표', '지목 투표'], ['최후변론', '최후 변론'], ['찬반투표', '찬반 투표']];
+const 흐름 = [['밤', '밤'], ['아침', '아침'], ['토론', '토론'], ['지목투표', '지목 투표'], ['최후변론', '최후 변론'], ['찬반투표', '찬반 투표'], ['처형', '처형']];
 
 export function 그리기(el, { view, name }, 화면뷰) {
   비우기(el);
@@ -47,41 +49,64 @@ export function 그리기(el, { view, name }, 화면뷰) {
   ]));
 
   if (view.endsAt && !view.일시정지) {
-    const 숫자 = 요소('div', { class: 'tp-초' });
     const 띠 = 요소('div', { class: 'tp-띠' });
+    // 발표하는 단계는 서두를 일이 없으니 남은 시간은 띠로만 보이고, 그 자리를 이름표에 준다
+    const 숫자 = ['아침', '처형'].includes(view.phase) ? null : 요소('div', { class: 'tp-초' });
     el.appendChild(요소('div', { class: 'tp-타이머' }, [숫자, 띠]));
-    타이머붙이기(숫자, view.endsAt);
+    if (숫자) 타이머붙이기(숫자, view.endsAt);
     타이머띠(띠, view.endsAt, 단계길이[view.phase] || 60);
   }
 
   // 단계별 가운데 내용
   if (view.phase === '아침') 아침(el, view);
+  else if (view.phase === '처형') 발표(el, view, 'day');
   else if (view.phase === '최후변론') 변론(el, view);
   else if (view.phase === '찬반투표') 찬반(el, view);
   else if (view.phase === '지목투표') 투표중(el, view);
   else el.appendChild(요소('div', { class: 'tp-안내', text: 단계안내[view.phase] || '' }));
 
-  if (view.처형소식 && view.phase !== '찬반투표') 처형알림(el, view);
-  if (view.phase !== '지목투표' && view.득표?.length) 득표판(el, view);
+  // 처형은 「처형」 단계에서 크게 발표한다. 과반이 안 된 경우만 다음 밤에 한 줄로 알린다
+  if (view.phase === '밤' && view.처형소식 && !view.처형소식.처형) 살려줌(el, view);
+  if (view.phase === '최후변론' && view.득표?.length) 득표판(el, view);
 
   el.appendChild(사람들칸(view, 팀));
-  el.appendChild(기록칸(view));
 }
 
 // ── 아침 ────────────────────────────────────────────────────
 function 아침(el, view) {
   const 소식 = view.아침소식 || {};
-  el.appendChild(요소('div', { class: 'mf-소식' }, [
-    소식.죽은사람
-      ? 요소('span', { class: 'mf-죽음', text: `${소식.죽은사람} 님이 당했습니다` })
-      : 요소('span', { class: 'mf-무사', text: '아무 일도 없었습니다' })
-  ]));
+  if (소식.죽은사람) 발표(el, view, 'night');
+  else {
+    el.appendChild(요소('div', { class: 'mf-소식' }, [
+      요소('span', { class: 'mf-무사', text: '아무 일도 없었습니다' })
+    ]));
+  }
   if (소식.의심받은사람) {
     el.appendChild(요소('div', { class: 'mf-의심' }, [
       요소('span', { class: 'mf-의심말', text: '가장 의심받은 사람' }),
       요소('span', { class: 'mf-의심이름', text: 소식.의심받은사람 })
     ]));
   }
+}
+
+// ── 사망 발표 — 이름을 먼저 보여주고, 1.6초 뒤에 역할을 쾅 띄운다 ──
+// 화면은 누가 접속만 해도 다시 그려진다. 처음 본 시각을 기억해 두고 지난 만큼 앞당겨,
+// 다시 그려도 연출이 처음부터 되풀이되지 않게 한다.
+let 발표시작 = { 열쇠: null, 시각: 0 };
+function 발표(el, view, 때) {
+  const 밤에 = 때 === 'night';
+  const { 역할, ...x } = 밤에 ? { name: view.아침소식.죽은사람, 역할: view.아침소식.역할 } : (view.처형소식 || {});
+  const 열쇠 = `${view.day}-${때}-${x.name}`;
+  if (발표시작.열쇠 !== 열쇠) 발표시작 = { 열쇠, 시각: performance.now() };
+  const 지남 = `${Math.round(performance.now() - 발표시작.시각)}ms`;
+  el.appendChild(요소('div', { class: `mf-발표 역할-${역할}` }, [
+    요소('div', { class: 'mf-발표이름', text: 밤에 ? `지난밤, ${x.name} 님이 당했습니다` : `${x.name} 님이 처형되었습니다` }),
+    요소('div', {
+      class: 'mf-발표역할', text: `${역할}${역할 === '마피아' || 역할 === '의사' ? '가' : '이'} 죽었습니다`,
+      style: { animationDelay: `calc(1600ms - ${지남})` }
+    }),
+    밤에 ? null : 요소('div', { class: 'mf-처형수', text: `찬성 ${x.찬성} · 반대 ${x.반대}` })
+  ]));
 }
 
 // ── 최후 변론 ───────────────────────────────────────────────
@@ -112,15 +137,11 @@ function 투표중(el, view) {
   ]));
 }
 
-function 처형알림(el, view) {
+function 살려줌(el, view) {
   const p = view.처형소식;
-  el.appendChild(요소('div', { class: 'mf-처형' + (p.처형 ? '' : ' 무죄') }, [
-    요소('span', {
-      text: p.처형 ? `${p.name} 님이 처형되었습니다` : '처형하지 않았습니다'
-    }),
-    요소('span', { class: 'mf-처형수', text: `찬성 ${p.찬성} · 반대 ${p.반대}` }),
-    // 마피아가 처형됐을 때만 온다 — 시민이면 서버가 이 칸을 보내지 않는다
-    p.마피아였나 ? 요소('span', { class: 'mf-처형정체', text: '마피아였습니다!' }) : null
+  el.appendChild(요소('div', { class: 'mf-처형 무죄' }, [
+    요소('span', { text: '처형하지 않았습니다' }),
+    요소('span', { class: 'mf-처형수', text: `찬성 ${p.찬성} · 반대 ${p.반대}` })
   ]));
 }
 
@@ -144,19 +165,10 @@ function 사람들칸(view, 팀) {
         class: 'mf-사람이름', text: p.name,
         style: p.살아있나 ? { color: 팀글자색((팀[p.teamId] || {}).colorId) } : {}
       }),
-      p.살아있나 ? null : 요소('span', { class: 'mf-사람딱지', text: '탈락' })
+      p.살아있나 ? null : 요소('span', { class: `mf-사람딱지 역할-${p.역할}`, text: p.역할 || '탈락' })
     ]));
   }
   return grid;
-}
-
-function 기록칸(view) {
-  const wrap = 요소('div', { class: 'mf-기록' });
-  // 위쪽에 단계 흐름이 생겨 자리가 줄었다 — 두 줄만 보여준다(세 줄이면 아래 팀 순위와 겹친다)
-  for (const 줄 of (view.기록 || []).slice(-2)) {
-    wrap.appendChild(요소('div', { class: 'mf-기록줄', text: 줄 }));
-  }
-  return wrap;
 }
 
 // ── 끝 — 이때 비로소 역할이 공개된다 ────────────────────────

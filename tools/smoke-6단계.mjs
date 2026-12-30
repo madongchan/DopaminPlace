@@ -277,21 +277,60 @@ console.log('\n[낮 — 지목 투표와 처형]');
   확인('처형 결과가 화면에 나온다',
     mafia.views(s).screen.처형소식?.처형 === true,
     JSON.stringify(mafia.views(s).screen.처형소식));
-  확인('마피아가 처형되면 TV에 「마피아였습니다」', mafia.views(s).screen.처형소식?.마피아였나 === true);
+  확인('마피아가 처형되면 TV에 역할이 나온다', s.phase === '처형' && mafia.views(s).screen.처형소식?.역할 === '마피아');
+  mafia.onTick(s, s.endsAt + 1);
+  확인('처형 발표가 끝나면 밤으로', s.phase === '밤' && s.day === 2, `${s.phase} ${s.day}일차`);
 
   비밀지우기(playId);
 }
 {
-  // 시민이 처형되면 역할을 말하지 않는다
+  // 누가 처형되든 역할을 발표한다 (2026-12-30 담당자 결정)
   const { s, playId, 역할 } = 판만들기(12);
   const 시민 = s.명단.find(pid => 역할[pid] === '시민');
   s.phase = '찬반투표'; s.최다득표 = 시민;
   for (const pid of 산사람(s)) if (pid !== 시민) mafia.onInput(s, pid, { act: '찬반', 값: '찬성' });
   const 소식 = mafia.views(s).screen.처형소식;
-  확인('시민이 처형되면 TV에 역할 표시가 없다',
-    s.생존[시민] === false && 소식?.처형 === true && !('마피아였나' in 소식) && 새어나온역할(JSON.stringify(소식)).length === 0,
-    JSON.stringify(소식));
+  확인('시민이 처형되면 「시민이 죽었습니다」',
+    s.생존[시민] === false && 소식?.처형 === true && 소식.역할 === '시민' && s.기록.at(-1).includes('시민이 죽었습니다'),
+    s.기록.at(-1));
   비밀지우기(playId);
+}
+
+// ══════════════════════════════════════════════════════════
+console.log('\n[사망 발표 — 죽은 사람의 역할만 공개]');
+for (const 정체 of ['경찰', '의사', '시민']) {
+  const { s, playId, 역할, 마피아들 } = 판만들기(12);
+  const 피해자 = 역할찾기(s, 역할, 정체);
+  for (const m of 마피아들) mafia.onInput(s, m, { act: '지목', target: 피해자 });
+  mafia.onTick(s, s.endsAt + 1);
+  const v = mafia.views(s);
+  확인(`밤에 죽은 ${정체}의 역할이 아침에 나온다`,
+    v.screen.아침소식?.역할 === 정체 && v.screen.기록.at(-1).endsWith(`${정체}${정체 === '의사' ? '가' : '이'} 죽었습니다.`), v.screen.기록.at(-1));
+  확인('산 사람의 역할은 TV·진행자·남의 휴대폰에 없다',
+    v.screen.사람들.every(p => p.살아있나 ? !('역할' in p) : p.id === 피해자)
+    && 새어나온역할(JSON.stringify(v.screen), [정체]).length === 0
+    && 새어나온역할(JSON.stringify(v.admin), [정체]).length === 0
+    && 새어나온역할(JSON.stringify(v.player(피해자)), [정체]).length === 0);
+  비밀지우기(playId);
+}
+{
+  // 마지막 사람이 죽어 승부가 나도 발표를 먼저 보여주고 끝낸다
+  const 밤 = 판만들기(3);
+  const 피해자 = 밤.s.명단.find(pid => 밤.역할[pid] !== '마피아');
+  mafia.onInput(밤.s, 밤.마피아들[0], { act: '지목', target: 피해자 });
+  mafia.onTick(밤.s, 밤.s.endsAt + 1);
+  확인('승부가 난 밤에도 아침 발표가 먼저', 밤.s.phase === '아침' && !밤.s.결과 && 밤.s.아침소식.역할 === 밤.역할[피해자]);
+  mafia.onTick(밤.s, 밤.s.endsAt + 1);
+  확인('발표가 끝나면 마피아 승', 밤.s.결과 === '마피아승', 밤.s.결과);
+  비밀지우기(밤.playId);
+
+  const 낮 = 판만들기(3);
+  낮.s.phase = '찬반투표'; 낮.s.최다득표 = 낮.마피아들[0];
+  for (const pid of 산사람(낮.s)) if (pid !== 낮.마피아들[0]) mafia.onInput(낮.s, pid, { act: '찬반', 값: '찬성' });
+  확인('마지막 마피아가 처형돼도 발표가 먼저', 낮.s.phase === '처형' && !낮.s.결과);
+  mafia.onTick(낮.s, 낮.s.endsAt + 1);
+  확인('발표가 끝나면 시민 승', 낮.s.결과 === '시민승', 낮.s.결과);
+  비밀지우기(낮.playId);
 }
 
 // ══════════════════════════════════════════════════════════
@@ -390,6 +429,14 @@ console.log('\n[유령]');
   const 유령점 = mafia.result(s).점수.filter(x => x.playerId === 시민 && x.reason.includes('유령'));
   확인('맞힌 마피아 수만큼 점수', 유령점[0]?.points === 1, JSON.stringify(유령점[0]));
 
+  // 죽은 마피아는 동료를 이미 안다 — 예측을 받으면 공짜 점수가 된다
+  s.결과 = null;
+  s.생존[마피아들[0]] = false;
+  mafia.onInput(s, 마피아들[0], { act: '지목', target: 마피아들[1] });
+  s.결과 = '시민승';
+  확인('죽은 마피아는 예측 점수를 못 받는다',
+    !mafia.result(s).점수.some(x => x.playerId === 마피아들[0] && x.reason.includes('유령')));
+
   비밀지우기(playId);
 }
 
@@ -441,6 +488,32 @@ console.log('\n[점수]');
     r.요약.마피아.length === 마피아들.length, r.요약.마피아.join(', '));
 
   비밀지우기(playId);
+}
+
+console.log('\n[발표 중에 끝내도 승리 점수가 남는다]');
+{
+  // 승패는 역할 발표가 끝나야 화면에 뜬다. 그 전에 「끝내고 점수 주기」를 눌러도 +3 이 빠지면 안 된다.
+  const 승리받은 = (s) => mafia.result(s).점수.filter(x => x.reason.includes('승리')).map(x => x.playerId).sort().join();
+  const 가 = 판만들기(12), 시민쪽가 = 가.s.명단.filter(p => !가.마피아들.includes(p));
+  for (const m of 가.마피아들.slice(1)) 가.s.생존[m] = false;
+  가.s.phase = '찬반투표'; 가.s.최다득표 = 가.마피아들[0];
+  for (const p of 시민쪽가) mafia.onInput(가.s, p, { act: '찬반', 값: '찬성' });
+  확인('마지막 마피아 처형 발표 중 → 시민 전원 +3', 가.s.phase === '처형' && 승리받은(가.s) === [...시민쪽가].sort().join());
+  확인('결과를 물어봐도 게임은 끝나지 않는다', 가.s.결과 === null && 가.s.phase === '처형');
+  비밀지우기(가.playId);
+
+  const 나 = 판만들기(12), 시민쪽나 = 나.s.명단.filter(p => !나.마피아들.includes(p));
+  for (const p of 시민쪽나.slice(나.마피아들.length)) 나.s.생존[p] = false;
+  나.s.phase = '아침';
+  확인('마피아 수가 같아진 아침 발표 중 → 마피아 전원 +3', 승리받은(나.s) === [...나.마피아들].sort().join());
+  비밀지우기(나.playId);
+
+  const 다 = 판만들기(12);
+  다.s.phase = '처형'; 다.s.day = 다.s.총일수;
+  확인('마지막 날 처형 발표 중 → 마피아 전원 +3', 승리받은(다.s) === [...다.마피아들].sort().join());
+  다.s.day = 2;
+  확인('승부가 안 났으면 승리 점수가 없다', 승리받은(다.s) === '');
+  비밀지우기(다.playId);
 }
 
 // ══════════════════════════════════════════════════════════

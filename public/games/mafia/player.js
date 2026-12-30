@@ -80,6 +80,10 @@ function 역할카드(view) {
 
 // ── 밤 ──────────────────────────────────────────────────────
 function 밤(el, view, 보내기) {
+  if (view.유령인가 && view.내역할 === '마피아') {      // 동료를 알고 있어 예측하지 않는다
+    el.appendChild(요소('div', { class: 'wait', text: 'TV를 봐주세요. 말은 하지 마세요' }));
+    return;
+  }
   if (view.유령인가) {
     el.appendChild(요소('div', { class: 'mf-할일', text: '마피아일 것 같은 사람을 고르세요' }));
     el.appendChild(요소('p', { class: 'sub', text: '맞히면 끝날 때 점수를 받습니다. 말은 하지 마세요.' }));
@@ -99,6 +103,7 @@ function 밤(el, view, 보내기) {
       ]));
     }
     el.appendChild(box);
+    el.appendChild(요소('div', { class: 'p-상태', text: '동료는 골라도 공격하지 않습니다' }));
   }
 
   조사결과(el, view);
@@ -199,7 +204,7 @@ function 기다리기(el, view) {
       class: 'sub', text: '말은 하지 마세요. 밤마다 마피아를 예측할 수 있습니다.'
     }));
   }
-  el.appendChild(요소('div', { class: 'wait', text: 'TV 화면을 봐주세요' }));
+  el.appendChild(요소('div', { class: 'wait', text: view.phase === '토론' ? '누가 마피아일지 이야기해보세요' : 'TV 화면을 봐주세요' }));
   조사결과(el, view);
 }
 
