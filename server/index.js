@@ -13,7 +13,7 @@ import {
   팀초기화, 팀요약, 랜덤팀배정, 팀직접선택, 팀강제이동, 팀해산,
   팀설정, 이름PIN으로찾기, 이름변경, 토큰재발급, 색hex, 팀기본값채우기, 저장크기
 } from './state.js';
-import { 접속주소, LAN주소찾기, QR만들기, 터널주소설정, IP감시시작, 감시주소맞추기 } from './network.js';
+import { 접속주소, LAN주소찾기, QR만들기, 터널주소설정, IP감시시작, 감시주소맞추기, 접속구분 } from './network.js';
 import { 게임목록, 게임찾기, 보드정보 } from './games/index.js';
 import { 플레이ID생성, 여러점수기록, 수동점수, 마지막되돌리기, 점수판, 팀점수제외설정 } from './scoring.js';
 import { 문제불러오기, 연습문제 } from './content.js';
@@ -356,20 +356,120 @@ if (process.env.RAILWAY_PUBLIC_DOMAIN && ADMIN_PIN_기본 === '0000') {
   process.exit(1);
 }
 
+const 실패기록 = new Map();
+const 일분 = 60_000;
+
+// 진행자는 연속 실패, 참가자는 최근 1분의 실패만 센다.
+function 시도제한(종류, 주소) {
+  const 키 = `${종류}:${주소}`;
+  const 진행자 = 종류 === 'admin';
+  const 한도 = 진행자 ? 5 : 30;
+
+  function 확인() {
+    const 기록 = 실패기록.get(키);
+    if (!기록) return null;
+    const 지금 = Date.now();
+    if (기록.만료 <= 지금) {
+      실패기록.delete(키);
+      return null;
+    }
+    if (기록.잠금 > 지금) {
+      const 초 = Math.ceil((기록.잠금 - 지금) / 1000);
+      return { ok: false, error: `시도가 너무 많아요. ${초}초 후 다시 시도해주세요.`, 남은초: 초 };
+    }
+    return null;
+  }
+
+  function 실패(결과) {
+    const 지금 = Date.now();
+    const 기록 = 실패기록.get(키) || { 시각: [], 잠금: 0 };
+    if (!진행자) 기록.시각 = 기록.시각.filter(t => t > 지금 - 일분);
+    기록.시각.push(지금);
+    기록.만료 = 지금 + (진행자 ? 60 * 일분 : 일분);
+    if (기록.시각.length >= 한도) {
+      기록.잠금 = 기록.만료 = 지금 + 일분;
+    }
+    실패기록.set(키, 기록);
+    return 확인() || 결과;
+  }
+
+  return { 확인, 실패, 초기화: () => 실패기록.delete(키) };
+}
+
+setInterval(() => {
+  const 지금 = Date.now();
+  for (const [키, 기록] of 실패기록) {
+    if (기록.만료 <= 지금) 실패기록.delete(키);
+  }
+}, 일분).unref();
+
 io.on('connection', (socket) => {
+  const { 주소, 노트북, 외부 } = 접속구분(socket);
+  const 로그인제한 = 시도제한('admin', 주소);
+  const 입장제한 = 시도제한('join', 주소);
+  const 복귀제한 = 시도제한('resume', 주소);
+
+  // 데이터 없이 ack만 보내는 호출도 받는다.
+  function 받기(이벤트, 처리) {
+    socket.on(이벤트, async (...인자) => {
+      const ack = typeof 인자.at(-1) === 'function' ? 인자.pop() : null;
+      let 응답함 = false;
+      const 응답 = (결과) => {
+        if (!ack || 응답함) return;
+        응답함 = true;
+        ack(결과);
+      };
+      try {
+        const 데이터 = 인자.length ? 인자[0] : {};
+        if (이벤트 !== 'disconnect' &&
+            (!데이터 || typeof 데이터 !== 'object' || Array.isArray(데이터))) {
+          return 응답({ ok: false, error: '잘못된 요청이에요.' });
+        }
+        await 처리(데이터, 응답);
+      } catch (err) {
+        console.error(`[소켓] ${이벤트} 처리 실패`, err);
+        응답({ ok: false, error: '요청을 처리하지 못했어요.' });
+      }
+    });
+  }
+
+  function 진행자확인(pin) {
+    const 제한 = 로그인제한.확인();
+    if (제한) return 제한;
+    const 실제PIN = 진행자PIN();
+    if (외부 && 실제PIN === '0000') {
+      return { ok: false, error: '외부 접속은 ADMIN_PIN을 0000이 아닌 값으로 바꿔주세요.' };
+    }
+    if (String(pin || '').trim() !== 실제PIN) {
+      console.log('[진행자] 로그인 실패');
+      return 로그인제한.실패({ ok: false, error: 'PIN이 달라요.', PIN필요: true });
+    }
+    로그인제한.초기화();
+    return null;
+  }
 
   // ── 큰 화면 ───────────────────────────────────────────────
-  socket.on('screen:hello', () => {
+  받기('screen:hello', ({ pin }, ack) => {
+    if (!노트북 && !socket.data.admin && !socket.rooms.has('screen')) {
+      if (pin === undefined) {
+        return ack({ ok: false, PIN필요: true, error: '진행자 PIN을 입력해주세요.' });
+      }
+      const 오류 = 진행자확인(pin);
+      if (오류) return ack(오류);
+    }
     socket.join('screen');
     socket.emit('screen', 큰화면뷰());
+    ack({ ok: true });
   });
 
   // ── 휴대폰 입장 ───────────────────────────────────────────
-  socket.on('join', ({ code, name, pin } = {}, ack) => {
+  받기('join', ({ code, name, pin } = {}, ack) => {
     const 응답 = (결과) => typeof ack === 'function' && ack(결과);
 
+    const 제한 = 입장제한.확인();
+    if (제한) return 응답(제한);
     if (String(code || '').trim() !== state.joinCode) {
-      return 응답({ ok: false, error: '입장코드가 달라요.' });
+      return 응답(입장제한.실패({ ok: false, error: '입장코드가 달라요.' }));
     }
     const 이름 = String(name || '').trim();
     if (이름.length < 1 || 이름.length > 6) {
@@ -392,7 +492,7 @@ io.on('connection', (socket) => {
 
   // ── 재접속 ────────────────────────────────────────────────
   // ① 토큰(같은 브라우저) ② 이름+PIN(다른 브라우저·시크릿·카톡 인앱)
-  socket.on('resume', ({ token, name, pin } = {}, ack) => {
+  받기('resume', ({ token, name, pin } = {}, ack) => {
     const 응답 = (결과) => typeof ack === 'function' && ack(결과);
 
     let player = null;
@@ -400,11 +500,13 @@ io.on('connection', (socket) => {
       player = 토큰으로찾기(token);
       if (!player) return 응답({ ok: false, error: '저장된 입장 정보가 없어요.', 재입력: true });
     } else {
+      const 제한 = 복귀제한.확인();
+      if (제한) return 응답(제한);
       if (!name || !/^\d{4}$/.test(String(pin || ''))) {
-        return 응답({ ok: false, error: '이름과 비밀번호 4자리를 넣어주세요.' });
+        return 응답(복귀제한.실패({ ok: false, error: '이름과 비밀번호 4자리를 넣어주세요.' }));
       }
       const r = 이름PIN으로찾기(name, pin);
-      if (!r.ok) return 응답(r);
+      if (!r.ok) return 응답(복귀제한.실패(r));
       player = r.player;
     }
 
@@ -421,7 +523,7 @@ io.on('connection', (socket) => {
   }
 
   // ── 게임 입력 ─────────────────────────────────────────────
-  socket.on('input', ({ gameId, playId, payload } = {}, ack) => {
+  받기('input', async ({ gameId, playId, payload } = {}, ack) => {
     const 응답 = (r) => typeof ack === 'function' && ack(r);
     const id = socket.data.playerId;
     if (!id) return 응답({ ok: false, error: '먼저 입장해주세요.' });
@@ -436,14 +538,15 @@ io.on('connection', (socket) => {
     const g = 게임찾기(c.gameId);
     if (!g?.onInput) return 응답({ ok: false, error: '입력을 받지 않는 게임이에요.' });
 
-    g.onInput(c.gameState, id, payload);
+    if (payload === null) return 응답({ ok: false, error: '잘못된 입력이에요.' });
+    await g.onInput(c.gameState, id, payload);
     저장();
     응답({ ok: true });
     전체갱신();
   });
 
   // ── 팀 고르기 (직접 선택 모드) ────────────────────────────
-  socket.on('team:pick', ({ teamId } = {}, ack) => {
+  받기('team:pick', ({ teamId } = {}, ack) => {
     const id = socket.data.playerId;
     if (!id) return typeof ack === 'function' && ack({ ok: false, error: '먼저 입장해주세요.' });
     if (state.settings.teamPhase !== 'picking') {
@@ -455,7 +558,7 @@ io.on('connection', (socket) => {
   });
 
   // ── 팀 이름·색 정하기 (팀 대표만) ─────────────────────────
-  socket.on('team:set', ({ name, colorId } = {}, ack) => {
+  받기('team:set', ({ name, colorId } = {}, ack) => {
     const 응답 = (결과) => typeof ack === 'function' && ack(결과);
     const id = socket.data.playerId;
     const p = id && state.players[id];
@@ -469,17 +572,17 @@ io.on('connection', (socket) => {
   });
 
   // ── 진행자 ────────────────────────────────────────────────
-  socket.on('admin:login', ({ pin } = {}, ack) => {
-    if (String(pin || '').trim() !== 진행자PIN()) {
-      console.log('[진행자] 로그인 실패');
-      return typeof ack === 'function' && ack({ ok: false, error: 'PIN이 달라요.' });
+  받기('admin:login', ({ pin } = {}, ack) => {
+    if (!socket.data.admin) {
+      const 오류 = 진행자확인(pin);
+      if (오류) return ack(오류);
+      socket.join('admin');
+      socket.data.admin = true;
     }
-    socket.join('admin');
-    socket.data.admin = true;
-    typeof ack === 'function' && ack({ ok: true, view: 진행자뷰() });
+    ack({ ok: true, view: 진행자뷰() });
   });
 
-  socket.on('admin', async ({ action, payload } = {}, ack) => {
+  받기('admin', async ({ action, payload } = {}, ack) => {
     const 응답 = (결과) => typeof ack === 'function' && ack(결과 || { ok: true });
     if (!socket.data.admin) return 응답({ ok: false, error: '진행자 로그인이 필요해요.' });
     const d = payload || {};
@@ -561,7 +664,7 @@ io.on('connection', (socket) => {
         if (!c || c.phase !== 'playing') { r = { ok: false, error: '진행 중인 게임이 없어요.' }; break; }
         const g = 게임찾기(c.gameId);
         if (!g?.onAdmin) { r = { ok: false, error: '조작할 수 없는 게임이에요.' }; break; }
-        g.onAdmin(c.gameState, { action: d.action, payload: d.payload });
+        await g.onAdmin(c.gameState, { action: d.action, payload: d.payload });
         break;
       }
 
@@ -652,7 +755,7 @@ io.on('connection', (socket) => {
   });
 
   // ── 끊김 ──────────────────────────────────────────────────
-  socket.on('disconnect', () => {
+  받기('disconnect', () => {
     const id = socket.data.playerId;
     if (!id) return;
     // 같은 사람이 다른 탭으로 아직 붙어 있으면 끊김으로 보지 않는다.

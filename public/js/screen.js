@@ -53,9 +53,40 @@ addEventListener('keydown', (e) => {
 });
 
 // ── 서버 연결 ───────────────────────────────────────────────
+const 화면PIN키 = 'dopa.screenPin';
+let 재시도타이머 = null;
+
+function 화면연결(pin) {
+  const 연결ID = socket.id;
+  const 응답 = (r) => {
+    if (!socket.connected || socket.id !== 연결ID) return;
+    if (r?.ok) {
+      if (pin != null) sessionStorage.setItem(화면PIN키, pin);
+      $('stat').textContent = '연결됨';
+      return;
+    }
+    $('stat').textContent = r?.error || '연결하지 못했어요.';
+    if (r?.남은초) {
+      재시도타이머 = setTimeout(() => {
+        if (socket.connected && socket.id === 연결ID) {
+          화면연결(sessionStorage.getItem(화면PIN키));
+        }
+      }, r.남은초 * 1000);
+      return;
+    }
+    sessionStorage.removeItem(화면PIN키);
+    if (!r?.PIN필요) return alert($('stat').textContent);
+    const 입력 = prompt(pin == null ? r.error : `${r.error}\n진행자 PIN을 입력해주세요.`);
+    if (입력 !== null && socket.connected && socket.id === 연결ID) 화면연결(입력.trim());
+  };
+  if (pin == null) socket.emit('screen:hello', 응답);
+  else socket.emit('screen:hello', { pin }, 응답);
+}
+
 socket.on('connect', () => {
+  clearTimeout(재시도타이머);
   $('stat').textContent = '연결됨';
-  socket.emit('screen:hello');
+  화면연결(sessionStorage.getItem(화면PIN키));
 });
 
 socket.on('disconnect', () => {

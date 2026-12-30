@@ -1,7 +1,36 @@
 // 노트북의 LAN IP를 찾고, 접속 주소와 QR을 만든다.
 // 와이파이를 바꾸면 IP가 달라지므로 서버가 시작할 때마다 새로 찾는다.
 import os from 'node:os';
+import { isIP } from 'node:net';
 import QRCode from 'qrcode';
+
+export function 접속구분(socket) {
+  const h = socket.handshake.headers;
+  const 정리 = (값) => String(값 || '').trim().toLowerCase().replace(/^::ffff:/, '');
+  const 원격 = 정리(socket.handshake.address);
+  const 루프백 = 원격 === '::1' || /^127\./.test(원격);
+  const 노트북 = 루프백 && !['cf-connecting-ip', 'x-forwarded-for', 'forwarded']
+    .some(k => Object.hasOwn(h, k));
+  const Railway = !!process.env.RAILWAY_PUBLIC_DOMAIN;
+
+  let 주소 = 원격;
+  if (루프백 && Object.hasOwn(h, 'cf-connecting-ip')) {
+    주소 = 정리(h['cf-connecting-ip']);
+  } else if (Railway && h['x-forwarded-for']) {
+    주소 = 정리(String(h['x-forwarded-for']).split(',').at(-1));
+  }
+  if (!isIP(주소)) 주소 = 원격;
+  // IPv6는 한 사람이 뒤 64비트를 마음대로 바꿀 수 있어 앞 64비트로 묶는다.
+  if (isIP(주소) === 6) {
+    const [앞, 뒤 = ''] = 주소.split('::');
+    const 앞칸 = 앞 ? 앞.split(':') : [], 뒤칸 = 뒤 ? 뒤.split(':') : [];
+    const 칸 = 주소.includes('::') ? [...앞칸, ...Array(Math.max(0, 8 - 앞칸.length - 뒤칸.length)).fill('0'), ...뒤칸] : 앞칸;
+    주소 = 칸.slice(0, 4).map(x => x.replace(/^0+(?=.)/, '')).join(':') + '::/64';
+  }
+
+  const 내부망 = !Railway && !루프백 && isIP(원격) === 4 && 점수(원격) > 0;
+  return { 주소, 노트북, 외부: !노트북 && !내부망 };
+}
 
 // 터널 주소(npm run tunnel). 진행자가 /admin에서 넣을 수도 있다. — 8단계
 // Railway에 올리면 공개 도메인이 환경변수로 들어온다. 그때는 LAN IP 대신 그 주소를 쓴다.
