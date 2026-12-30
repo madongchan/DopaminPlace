@@ -181,7 +181,7 @@ console.log('\n[개인전 전용 게임은 팀 점수에 안 들어간다]');
   const 개인 = Object.fromEntries(판.개인.map(p => [p.id, p.points]));
   const 팀 = Object.fromEntries(판.팀.map(t => [t.id, t.points]));
   확인('개인전은 모두 개인전 전용(팀 점수 제외)으로 표시돼 있다',
-    게임목록.filter(g => g.개인전만).map(g => g.id).sort().join(',') === 'liar,mafia,nunchi,reaction'
+    게임목록.filter(g => g.개인전만).map(g => g.id).sort().join(',') === 'liar,mafia,nunchi,reaction,rhythm'
     && 게임목록.filter(g => g.type === 'solo').every(g => g.개인전만));
   확인('개인 점수에는 마피아·라이어 점수가 들어간다', 개인.b === 14, `나래 ${개인.b}점`);
   확인('팀 점수에는 마피아·라이어 점수가 안 들어간다', 팀.B === 0, `그린 ${팀.B}점`);
@@ -217,6 +217,42 @@ console.log('\n[끈끈이 동전잡기 — 진행자가 1등 팀만 입력]');
   const 점 = Object.fromEntries(coin.result(s).점수.map(x => [x.playerId, x.points]));
   확인('1등 팀원만 +5 · 2·3등은 0', 점.c === 5 && !점.a && !점.b && !점.e,
     `다온 ${점.c} · 가람 ${점.a} · 나래 ${점.b} · 마루 ${점.e}`);
+}
+
+{
+  const { default: yut } = await import('../server/games/yut/index.js');
+  const s = yut.create();
+  yut.onAdmin(s, { action: '등수', payload: { teamId: 'A' } });
+  const 점 = Object.fromEntries(yut.result(s).점수.map(x => [x.playerId, x.points]));
+  확인('윷놀이도 1등 팀원만 +5', 점.a === 5 && 점.b === 5 && !점.c && !점.e);
+}
+
+console.log('\n[라이어 — 투표 공개 · 같은 사람이 두 번 안 걸림]');
+{
+  참가자세팅(사람들);
+  const s = 판만들기('테스트-라이어-공개'); 쓴판.push(s.playId);
+  while (s.phase !== '투표') liar.onAdmin(s, { action: '다음' });
+  liar.onInput(s, 'a', { act: '투표', target: 'b' });
+  확인('투표 중에는 누가 누구를 찍었는지 어떤 뷰에도 없다',
+    !/찍은사람/.test(JSON.stringify([liar.views(s).screen, liar.views(s).admin, liar.views(s).player('c')])));
+  for (const id of ['b', 'c', 'd', 'e']) liar.onInput(s, id, { act: '투표', target: 'a' });
+  if (s.phase === '맞히기') liar.onAdmin(s, { action: '다음' });
+  확인('판이 끝나면 누가 찍었는지 나온다', liar.views(s).screen.판결과.득표[0].찍은사람.length === 4,
+    liar.views(s).screen.판결과.득표.map(x => `${x.name}←${x.찍은사람.join('·')}`).join(' / '));
+
+  참가자세팅(Array.from({ length: 10 }, (_, i) => [`x${i}`, `사람${i}`, 'ABC'[i % 3]]));
+  let 겹침 = 0;
+  for (let i = 0; i < 50; i++) {
+    const id = `테스트-라이어-중복${i}`;
+    liar.create({ playId: id, players: state.players, content: { liar: [{ 제시어: '가' }, { 제시어: '나' }, { 제시어: '다' }] } });
+    if (new Set(비밀읽기(id).라이어들).size !== 3) 겹침 += 1;
+    비밀지우기(id);
+  }
+  확인('10명이면 세 판의 라이어가 모두 다르다', 겹침 === 0, `50번 중 겹침 ${겹침}`);
+
+  const { CSV전부 } = await import('../server/content.js');
+  const 낱말 = CSV전부().liar.map(x => x.제시어);
+  확인('제시어 60개, 겹치지 않는다', 낱말.length === 60 && new Set(낱말).size === 60, `${낱말.length}개`);
 }
 
 // ── 뒷정리 ──────────────────────────────────────────────────

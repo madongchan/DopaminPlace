@@ -8,6 +8,7 @@ import reaction from './reaction/index.js';
 import mafia from './mafia/index.js';
 import liar from './liar/index.js';
 import coin from './coin/index.js';
+import yut from './yut/index.js';
 
 // 목록 순서가 TV·진행자 보드의 순서다 — 추천 진행 순서대로 둔다(작업일지 2026-10-15)
 export const 게임목록 = [
@@ -16,6 +17,7 @@ export const 게임목록 = [
   nunchi,
   chosung,
   liar,
+  yut,
   coin,
   mafia
   // 남은 것: 이미지 맞히기
